@@ -6,6 +6,8 @@ const DEFAULT_DATA = {
   statsMode: 'x01',
   historyMode: 'all',
   score: 501,
+  setsToWin: 1,
+  legsToWin: 1,
   doubleOut: true,
   games: [],
   activeTab: 'home',
@@ -86,10 +88,10 @@ function renderHome() {
       ${data.mode === 'x01' ? `<div class="setup-strip">
         <label class="setup-cell"><div class="setup-label">Punkte</div><select id="score-select" aria-label="Startpunkte">${[301, 501, 701, 901].map((n) => `<option ${data.score === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
         <div class="setup-cell"><div class="setup-label">Check-Out</div><div class="setup-value">${data.doubleOut ? 'Double Out' : 'Straight Out'}</div></div>
-        <div class="setup-cell"><div class="setup-label">Sätze</div><div class="setup-value">1</div></div>
+        <label class="setup-cell"><div class="setup-label">Sätze</div><select id="sets-to-win" aria-label="Sätze bis zum Matchsieg">${[1, 2, 3, 4, 5, 7, 9].map((n) => `<option value="${n}" ${data.setsToWin === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
         <div class="setup-cell"><div class="setup-label">Satz/Leg</div><div class="setup-value">First to</div></div>
         <div class="setup-cell"><div class="setup-label">Check-In</div><div class="setup-value">Straight In</div></div>
-        <div class="setup-cell"><div class="setup-label">Legs</div><div class="setup-value">1</div></div>
+        <label class="setup-cell"><div class="setup-label">Legs</div><select id="legs-to-win" aria-label="Legs bis zum Satzsieg">${[1, 2, 3, 4, 5, 7, 9].map((n) => `<option value="${n}" ${data.legsToWin === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       </div>` : '<p class="mode-hint">20 bis 15 und Bull schließen. Wer alle Felder geschlossen und die meisten Punkte hat, gewinnt.</p>'}
       <div class="player-picker">
         <div class="player-picker-head"><span>Spieler</span><div class="inline-actions"><button class="small-action" data-action="random-order">⇄ Zufällig</button><button class="small-action" data-action="add-player">＋ Hinzufügen</button></div></div>
@@ -137,6 +139,8 @@ function renderSettings() {
     <label class="setting-row"><span>Farbschema</span><select id="theme-select"><option value="dark" ${data.theme === 'dark' ? 'selected' : ''}>Dunkel</option><option value="light" ${data.theme === 'light' ? 'selected' : ''}>Hell</option></select></label>
     <label class="setting-row"><span>Double Out</span><input id="double-out" type="checkbox" ${data.doubleOut ? 'checked' : ''}></label>
     <label class="setting-row"><span>Startpunkte</span><select id="settings-score">${[301, 501, 701, 901].map((n) => `<option ${data.score === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <label class="setting-row"><span>Sätze bis Matchsieg</span><select id="settings-sets">${[1, 2, 3, 4, 5, 7, 9].map((n) => `<option value="${n}" ${data.setsToWin === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <label class="setting-row"><span>Legs bis Satzsieg</span><select id="settings-legs">${[1, 2, 3, 4, 5, 7, 9].map((n) => `<option value="${n}" ${data.legsToWin === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
     <div class="settings-actions"><button class="subtle-button" data-action="export-data">Daten exportieren</button><button class="subtle-button danger-button" data-action="reset-data">Alle Daten löschen</button></div>
   </main>`;
 }
@@ -145,14 +149,29 @@ function newGame() {
   if (data.players.length < 1) return toast('Füge zuerst mindestens einen Spieler hinzu.');
   const players = [...data.players];
   if (data.randomOrder) players.sort(() => Math.random() - 0.5);
-  game = { mode: data.mode, players, scores: Object.fromEntries(players.map((name) => [name, data.mode === 'x01' ? Number(data.score) : 0])), marks: Object.fromEntries(players.map((name) => [name, Object.fromEntries(['20', '19', '18', '17', '16', '15', 'B'].map((target) => [target, 0]))])), current: 0, darts: [], visits: [], lastDarts: Object.fromEntries(players.map((name) => [name, []])), sets: 0, legs: 0, startScore: Number(data.score) };
+  game = {
+    mode: data.mode,
+    players,
+    scores: Object.fromEntries(players.map((name) => [name, data.mode === 'x01' ? Number(data.score) : 0])),
+    marks: Object.fromEntries(players.map((name) => [name, Object.fromEntries(['20', '19', '18', '17', '16', '15', 'B'].map((target) => [target, 0]))])),
+    current: 0,
+    darts: [],
+    visits: [],
+    lastDarts: Object.fromEntries(players.map((name) => [name, []])),
+    setWins: Object.fromEntries(players.map((name) => [name, 0])),
+    legWins: Object.fromEntries(players.map((name) => [name, 0])),
+    totalLegWins: Object.fromEntries(players.map((name) => [name, 0])),
+    setsToWin: Number(data.setsToWin) || 1,
+    legsToWin: Number(data.legsToWin) || 1,
+    startScore: Number(data.score)
+  };
   view = 'game';
   multiplier = 1;
   render();
 }
 
-function getCheckoutRoute(score) {
-  if (!Number.isInteger(score) || score <= 0 || score > 170) return null;
+function getCheckoutRoute(score, dartsAvailable = 3) {
+  if (!Number.isInteger(score) || score <= 0 || score > 170 || dartsAvailable < 1) return null;
 
   const singleThrows = Array.from({ length: 20 }, (_, index) => ({ score: index + 1, label: `S${index + 1}` })).reverse();
   const doubleThrows = Array.from({ length: 20 }, (_, index) => ({ score: (index + 1) * 2, label: `D${index + 1}` })).reverse();
@@ -176,7 +195,7 @@ function getCheckoutRoute(score) {
     return null;
   }
 
-  for (let darts = 1; darts <= 3; darts++) {
+  for (let darts = 1; darts <= Math.min(3, dartsAvailable); darts++) {
     const preferredRoute = findRoute(score, darts, [], data.doubleOut ? 20 : 0);
     if (preferredRoute) return preferredRoute;
     if (data.doubleOut) {
@@ -189,9 +208,11 @@ function getCheckoutRoute(score) {
 
 function getPlayerStats(name) {
   const completedVisits = game.visits.filter((visit) => visit.player === name);
+  const activeVisit = game.players[game.current] === name ? game.darts : [];
   const dartsThrown = completedVisits.reduce((sum, visit) => sum + (visit.darts?.length || 0), 0)
-    + (game.players[game.current] === name ? game.darts.length : 0);
-  const pointsScored = game.mode === 'x01' ? game.startScore - game.scores[name] : game.scores[name];
+    + activeVisit.length;
+  const pointsScored = completedVisits.reduce((sum, visit) => sum + visit.points, 0)
+    + activeVisit.reduce((sum, dart) => sum + dart.points, 0);
   return { dartsThrown, average: dartsThrown ? (pointsScored * 3 / dartsThrown).toFixed(2) : '0.00' };
 }
 
@@ -204,14 +225,15 @@ function renderGame() {
     const boxes = [0, 1, 2].map((i) => `<span class="dart-box">${recent[i] || ''}</span>`).join('');
     const stats = getPlayerStats(name);
     const visitScore = isActive ? game.darts.reduce((sum, dart) => sum + dart.points, 0) : 0;
-    const checkout = game.mode === 'x01' ? getCheckoutRoute(game.scores[name]) : null;
+    const dartsAvailable = isActive ? 3 - game.darts.length : 3;
+    const checkout = game.mode === 'x01' ? getCheckoutRoute(game.scores[name], dartsAvailable) : null;
     const marks = game.mode === 'cricket' ? `<div class="score-details cricket-marks">${['20', '19', '18', '17', '16', '15', 'B'].map((target) => `${target} ${'●'.repeat(Math.min(3, game.marks[name][target]))}${'○'.repeat(Math.max(0, 3 - game.marks[name][target]))}`).join('　')}</div>` : '';
-    return `<article class="score-card ${isActive ? 'active' : ''}"><div class="score-left"><strong>${game.scores[name]}</strong><span>${escapeHtml(name)}</span></div><div class="score-right"><div class="score-play"><div class="dart-boxes">${boxes}</div><div class="visit-score">${visitScore}</div>${checkout ? `<div class="checkout-route" aria-label="Checkout-Vorschlag">${checkout.join(' ')}</div>` : ''}</div><div class="player-stats"><div>Sätze: ${game.sets} Legs: ${game.legs}</div><div><span class="stat-dart">↗</span> ${stats.dartsThrown}</div><div>Ø ${stats.average}</div></div>${marks}</div></article>`;
+    return `<article class="score-card ${isActive ? 'active' : ''}"><div class="score-left"><strong>${game.scores[name]}</strong><span>${escapeHtml(name)}</span></div><div class="score-right"><div class="score-play"><div class="dart-boxes">${boxes}</div><div class="visit-score">${visitScore}</div>${checkout ? `<div class="checkout-route" aria-label="Checkout-Vorschlag">${checkout.join(' ')}</div>` : ''}</div><div class="player-stats"><div>Sätze: ${game.setWins[name]} Legs: ${game.legWins[name]}</div><div><span class="stat-dart">↗</span> ${stats.dartsThrown}</div><div>Ø ${stats.average}</div></div>${marks}</div></article>`;
   }).join('');
   const cricket = game.mode === 'cricket';
   const numbers = cricket ? [20, 19, 18, 17, 16, 15, 25] : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 25];
   const keypad = numbers.map((number) => `<button data-number="${number}">${cricket && number === 25 ? 'BULL' : number}</button>`).join('');
-  root.innerHTML = `<main class="game-screen"><div class="game-top"><button data-action="exit-game" aria-label="Zurück">${icons.back}</button><span>${cricket ? 'CRICKET' : game.startScore}</span><button data-action="finish-game" aria-label="Spiel beenden">✓</button></div><div class="game-subtitle">${cricket ? '20 bis 15 und Bull · 3 Treffer zum Schließen' : `${game.startScore}, ${data.doubleOut ? 'Double Out' : 'Straight Out'}, First to 1 Satz 1 Leg`}</div><div class="turn-banner">${escapeHtml(currentName)} ist dran</div><section class="scoreboard">${cards}</section></main><section class="score-pad"><div class="visit-total">${multiplier === 1 ? (game.darts.length ? `Aufnahme ${game.darts.reduce((sum, dart) => sum + dart.points, 0)} · ${game.darts.length}/3` : 'Punkte werfen') : `×${multiplier} ausgewählt`}${game.darts.length ? '<button class="end-visit" data-action="end-visit">Aufnahme beenden</button>' : ''}</div><div class="key-grid ${cricket ? 'cricket-grid' : ''}">${keypad}${cricket ? '' : '<button class="zero-key" data-number="0">0</button>'}<button class="multiplier" data-multiplier="2">DOUBLE</button><button class="multiplier triple" data-multiplier="3">TRIPLE</button><button class="undo-key" data-action="undo" aria-label="Rückgängig"><span>↶</span></button></div></section>${renderModal()}`;
+  root.innerHTML = `<main class="game-screen"><div class="game-top"><button data-action="exit-game" aria-label="Zurück">${icons.back}</button><span>${cricket ? 'CRICKET' : game.startScore}</span><button data-action="finish-game" aria-label="Spiel beenden">✓</button></div><div class="game-subtitle">${cricket ? '20 bis 15 und Bull · 3 Treffer zum Schließen' : `${game.startScore}, ${data.doubleOut ? 'Double Out' : 'Straight Out'}, First to ${game.setsToWin} Sätze, ${game.legsToWin} Legs`}</div><div class="turn-banner">${escapeHtml(currentName)} ist dran</div><section class="scoreboard">${cards}</section></main><section class="score-pad"><div class="visit-total">${multiplier === 1 ? (game.darts.length ? `Aufnahme ${game.darts.reduce((sum, dart) => sum + dart.points, 0)} · ${game.darts.length}/3` : 'Punkte werfen') : `×${multiplier} ausgewählt`}${game.darts.length ? '<button class="end-visit" data-action="end-visit">Aufnahme beenden</button>' : ''}</div><div class="key-grid ${cricket ? 'cricket-grid' : ''}">${keypad}${cricket ? '' : '<button class="zero-key" data-number="0">0</button>'}<button class="multiplier" data-multiplier="2">DOUBLE</button><button class="multiplier triple" data-multiplier="3">TRIPLE</button><button class="undo-key" data-action="undo" aria-label="Rückgängig"><span>↶</span></button></div></section>${renderModal()}`;
 }
 
 function throwDart(number) {
@@ -233,7 +255,7 @@ function throwDart(number) {
     return toast(`${name}: Bust`);
   }
   game.scores[name] = next;
-  if (next === 0) return finishGame(name);
+  if (next === 0) return completeLeg(name);
   if (game.darts.length >= 3) endVisit();
   else render();
 }
@@ -254,7 +276,7 @@ function throwCricket(number) {
   multiplier = 1;
   const closedAll = ['20', '19', '18', '17', '16', '15', 'B'].every((item) => game.marks[name][item] >= 3);
   const leads = game.players.every((player) => player === name || game.scores[name] >= game.scores[player]);
-  if (closedAll && leads) return finishGame(name);
+  if (closedAll && leads) return completeLeg(name);
   if (game.darts.length >= 3) endVisit();
   else render();
 }
@@ -265,6 +287,36 @@ function endVisit() {
   game.lastDarts[name] = game.darts.map((dart) => dart.label);
   game.darts = [];
   advancePlayer();
+}
+
+function completeLeg(winner) {
+  const previousState = {
+    scores: { ...game.scores },
+    marks: Object.fromEntries(game.players.map((name) => [name, { ...game.marks[name] }])),
+    setWins: { ...game.setWins },
+    legWins: { ...game.legWins },
+    totalLegWins: { ...game.totalLegWins }
+  };
+  const darts = [...game.darts];
+  game.visits.push({ player: winner, points: darts.reduce((sum, dart) => sum + dart.points, 0), darts, completedLeg: true, previousState });
+  game.lastDarts[winner] = darts.map((dart) => dart.label);
+  game.darts = [];
+  game.legWins[winner] += 1;
+  game.totalLegWins[winner] += 1;
+
+  const wonSet = game.legWins[winner] >= game.legsToWin;
+  if (wonSet) {
+    game.setWins[winner] += 1;
+    game.legWins = Object.fromEntries(game.players.map((name) => [name, 0]));
+  }
+  if (game.setWins[winner] >= game.setsToWin) return finishGame(winner);
+
+  game.scores = Object.fromEntries(game.players.map((name) => [name, game.mode === 'x01' ? game.startScore : 0]));
+  game.marks = Object.fromEntries(game.players.map((name) => [name, Object.fromEntries(['20', '19', '18', '17', '16', '15', 'B'].map((target) => [target, 0]))]));
+  game.current = game.players.indexOf(winner);
+  multiplier = 1;
+  render();
+  toast(`${winner} gewinnt ${wonSet ? 'den Satz' : 'das Leg'}. Nächstes Leg startet.`);
 }
 
 function advancePlayer() {
@@ -284,7 +336,17 @@ function undo() {
   const visit = game.visits.pop();
   if (!visit) return;
   game.current = game.players.indexOf(visit.player);
-  if (visit.darts?.length) {
+  if (visit.completedLeg) {
+    game.scores = visit.previousState.scores;
+    game.marks = visit.previousState.marks;
+    for (const dart of [...visit.darts].reverse()) {
+      game.scores[visit.player] = dart.previousScore;
+      if (game.mode === 'cricket' && dart.target) game.marks[visit.player][dart.target] = dart.previousMarks;
+    }
+    game.setWins = visit.previousState.setWins;
+    game.legWins = visit.previousState.legWins;
+    game.totalLegWins = visit.previousState.totalLegWins;
+  } else if (visit.darts?.length) {
     for (const dart of [...visit.darts].reverse()) {
       game.scores[visit.player] = dart.previousScore;
       if (game.mode === 'cricket' && dart.target) game.marks[visit.player][dart.target] = dart.previousMarks;
@@ -297,7 +359,7 @@ function undo() {
 }
 
 function finishGame(winner) {
-  const record = { date: Date.now(), mode: game.mode, startScore: game.startScore, doubleOut: data.doubleOut, players: game.players, winner, finalScores: { ...game.scores } };
+  const record = { date: Date.now(), mode: game.mode, startScore: game.startScore, doubleOut: data.doubleOut, setsToWin: game.setsToWin, legsToWin: game.legsToWin, sets: { ...game.setWins }, legs: { ...game.totalLegWins }, players: game.players, winner, finalScores: { ...game.scores } };
   data.games.push(record);
   saveData();
   game = null;
@@ -378,6 +440,8 @@ root.addEventListener('click', (event) => {
 
 root.addEventListener('change', (event) => {
   if (event.target.id === 'score-select' || event.target.id === 'settings-score') { data.score = Number(event.target.value); saveData(); render(); }
+  if (event.target.id === 'sets-to-win' || event.target.id === 'settings-sets') { data.setsToWin = Number(event.target.value); saveData(); render(); }
+  if (event.target.id === 'legs-to-win' || event.target.id === 'settings-legs') { data.legsToWin = Number(event.target.value); saveData(); render(); }
   if (event.target.id === 'theme-select') { data.theme = event.target.value; saveData(); render(); }
   if (event.target.id === 'double-out') { data.doubleOut = event.target.checked; saveData(); render(); }
 });

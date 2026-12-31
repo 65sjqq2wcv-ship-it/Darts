@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dartzaehler-v9';
+const CACHE_NAME = 'dartzaehler-v13';
 const APP_FILES = ['./', './index.html', './styles.css', './app.js', './manifest.json', './icons/dart.svg', './icons/darts-180.png', './icons/darts-192.png', './icons/darts-512.png'];
 
 self.addEventListener('install', (event) => {
